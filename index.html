@@ -424,6 +424,8 @@ function manualAdd() {
  switchTab('today');
 }
 
+const USDA_KEY = 'ePakxkDW6vDewGOlVQcG2CsuDSK1qSbyVoqa5xku';
+
 async function handleSearch(q) {
  clearTimeout(searchTimeout);
  const res = document.getElementById('search-results');
@@ -432,19 +434,29 @@ async function handleSearch(q) {
  res.innerHTML = '<div class="spinner"></div>';
  searchTimeout = setTimeout(async () => {
  try {
- const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=10&fields=product_name,brands,nutriments,serving_size`;
+ const url = `https://api.nal.usda.gov/fdc/v1/foods/search?query=${encodeURIComponent(q)}&pageSize=10&dataType=Branded,SR%20Legacy,Survey%20(FNDDS)&api_key=${USDA_KEY}`;
  const data = await fetch(url).then(r => r.json());
- const items = (data.products||[])
- .filter(p => p.product_name && (p.nutriments?.['energy-kcal_serving'] || p.nutriments?.['energy-kcal_100g']))
- .slice(0,7)
- .map(p => ({
- name: p.product_name, brand: p.brands||'',
- cal: Math.round(p.nutriments['energy-kcal_serving'] || p.nutriments['energy-kcal_100g'] || 0),
- protein: Math.round(p.nutriments['proteins_serving'] || p.nutriments['proteins_100g'] || 0),
- carbs: Math.round(p.nutriments['carbohydrates_serving'] || p.nutriments['carbohydrates_100g'] || 0),
- fat: Math.round(p.nutriments['fat_serving'] || p.nutriments['fat_100g'] || 0),
- serving: p.serving_size || 'per 100g'
- })).filter(p => p.cal > 0);
+
+ const getNutrient = (nutrients, ids) => {
+ for (const id of ids) {
+ const n = nutrients?.find(n => n.nutrientId === id);
+ if (n?.value) return Math.round(n.value);
+ }
+ return 0;
+ };
+
+ const items = (data.foods || [])
+ .map(f => ({
+ name: f.description,
+ brand: f.brandOwner || f.brandName || '',
+ cal: getNutrient(f.foodNutrients, [1008, 2047, 2048]),
+ protein: getNutrient(f.foodNutrients, [1003]),
+ carbs: getNutrient(f.foodNutrients, [1005]),
+ fat: getNutrient(f.foodNutrients, [1004]),
+ serving: f.servingSize ? `${f.servingSize}${f.servingSizeUnit || 'g'}` : 'per 100g'
+ }))
+ .filter(p => p.cal > 0)
+ .slice(0, 8);
 
  if (!document.getElementById('search-results')) return;
  if (items.length === 0) { res.innerHTML = '<div class="empty">No results — try different keywords</div>'; return; }
